@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Amplix</title>
+<style>
+:root{
+  --page:#090b0f;--ink:#e6e9ee;--sub:#7f8b9c;--line:#2a2f38;
+  --panel1:#1b1e24;--panel2:#101216;
+  /* Hue & denyut beat diubah oleh JavaScript secara real-time */
+  --h:212;--beat:0;
+  --acc:hsl(var(--h) 100% 62%);
+  --acc-l:hsl(var(--h) 100% 82%);
+  --acc-d:hsl(var(--h) 70% 36%);
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)
+}
+*{box-sizing:border-box}
+/* Ukuran dasar normal 16px. Saat zoom out, JavaScript hanya menaikkannya sedikit (maks. 1.5x) agar tidak terlalu kecil */
+html{font-size:16px;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:radial-gradient(ellipse at top,#0d1522 0,var(--page) 55%) fixed;color:var(--ink);font-family:"Segoe UI","Helvetica Neue",Arial,sans-serif;min-height:100vh;display:flex;flex-direction:column;padding:.75rem}
+
+/* Latar belakang: paranada & not nada yang bergerak, warnanya mengikuti hue + beat */
+#bg{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;display:block}
+
+/* Lapisan cahaya gradasi di belakang player: berdenyut mengikuti beat */
+#glow{position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:
+    radial-gradient(ellipse at 50% 40%,hsl(var(--h) 100% 55% / calc(var(--beat)*.34)) 0,transparent 58%),
+    radial-gradient(ellipse at 12% 100%,hsl(calc(var(--h) + 55) 100% 55% / calc(var(--beat)*.24)) 0,transparent 52%),
+    radial-gradient(ellipse at 92% 0%,hsl(calc(var(--h) - 40) 100% 55% / calc(var(--beat)*.2)) 0,transparent 50%)}
+
+/* Stage: membungkus semua isi, otomatis di tengah. Lebarnya dibatasi supaya kotak tidak melebar berlebihan */
+#stage{position:relative;z-index:1;margin:auto;width:100%;max-width:48.75rem;display:flex;flex-direction:column;align-items:center}
+
+/* Tata letak: kiri (pemutar + playlist), kanan (equalizer). Panel yang tersisa selalu di tengah */
+#wrap{width:100%;display:flex;justify-content:center;gap:.65rem;align-items:stretch;transform:scale(calc(1 + var(--beat)*.008));will-change:transform}
+.col{display:flex;flex-direction:column;gap:.65rem;min-width:0}
+#left{width:23.75rem;flex:none}
+/* Kolom kanan: tingginya mengikuti kolom kiri (panel EQ dibuat absolut agar tidak ikut menentukan tinggi) */
+#right{flex:1;min-width:0;position:relative;min-height:29rem}
+
+.win{background:linear-gradient(var(--panel1),var(--panel2));border:1px solid var(--line);border-top-color:var(--acc-d);border-radius:.4rem;padding:0 0 .65rem;color:#d0d4da;user-select:none;
+  box-shadow:
+    0 .5rem 1.5rem rgba(0,0,0,.55),
+    0 0 0 1px hsl(var(--h) 100% 62% / calc(.07 + var(--beat)*.5)),
+    0 0 calc(.5rem + var(--beat)*1.8rem) hsl(var(--h) 100% 55% / calc(var(--beat)*.5))}
+.tb{height:1.4rem;background:linear-gradient(90deg,#090b0f,hsl(var(--h) 60% calc(10% + var(--beat)*24%)) 50%,#090b0f);border-bottom:1px solid var(--acc-d);border-radius:.4rem .4rem 0 0;font-size:.65rem;font-weight:600;letter-spacing:.25rem;text-align:center;color:var(--acc-l);line-height:1.4rem;margin-bottom:.65rem}
+.row{display:flex;gap:.5rem;padding:0 .65rem}
+.lcd{background:#04060a;border:1px solid #28303c;border-radius:.2rem;font-family:Consolas,"SF Mono","Courier New",monospace;color:var(--acc-l);box-shadow:inset 0 1px .4rem rgba(0,0,0,.85)}
+#time{width:6.9rem;height:3.4rem;font-size:1.75rem;line-height:3.2rem;text-align:center;letter-spacing:.12rem;cursor:pointer;flex:none;color:var(--acc);text-shadow:0 0 calc(.5rem + var(--beat)*1rem) hsl(var(--h) 100% 60% / calc(.4 + var(--beat)*.5))}
+.vizbox{flex:1;min-width:0}
+#viz{height:3.4rem;min-width:0;display:block;width:100%}
+#marq{margin:.5rem .65rem 0;height:1.4rem;overflow:hidden;white-space:nowrap;font-size:.78rem;line-height:1.25rem;padding:0 .25rem;color:var(--acc-l)}
+#marq span{display:inline-block;padding-left:100%;animation:sc 14s linear infinite}
+@keyframes sc{to{transform:translateX(-100%)}}
+@media (prefers-reduced-motion:reduce){#marq span{animation:none;padding-left:0}}
+.info{margin:.4rem .65rem 0;font-size:.65rem;display:flex;gap:.75rem;color:#7a9cc4;font-family:Consolas,"SF Mono","Courier New",monospace;background:#04060a;border:1px solid #28303c;border-radius:.2rem;padding:.12rem .4rem}
+
+input[type=range]{-webkit-appearance:none;appearance:none;background:transparent;height:.8rem;margin:0;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:.28rem;background:#04060a;border:1px solid #26394f;border-radius:.15rem}
+input[type=range]::-moz-range-track{height:.28rem;background:#04060a;border:1px solid #26394f;border-radius:.15rem}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:.9rem;height:.9rem;margin-top:-.4rem;background:radial-gradient(circle at 35% 30%,var(--acc-l),var(--acc) 60%,var(--acc-d));border:1px solid #0c1f38;border-radius:50%}
+input[type=range]::-moz-range-thumb{width:.8rem;height:.8rem;border-radius:50%;background:radial-gradient(circle at 35% 30%,var(--acc-l),var(--acc) 60%,var(--acc-d));border:1px solid #0c1f38}
+input[type=range]:focus-visible,button:focus-visible,.bk:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#seek{width:calc(100% - 1.3rem);margin:.8rem .65rem 0;display:block}
+
+.ctl{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem;padding:0 .65rem;margin-top:.8rem}
+button{font:inherit;background:linear-gradient(#3a3d44,#25272c);color:#ecedf0;border:1px solid #48505c;border-radius:.2rem;height:1.7rem;min-width:1.95rem;font-size:.78rem;cursor:pointer;padding:0 .45rem;transition:background .15s,color .15s,border-color .15s}
+button:hover{background:linear-gradient(#485060,#2e3440);border-color:var(--acc-d);color:var(--acc-l)}
+button:active{background:#15181d;border-color:var(--acc)}
+button.on{background:linear-gradient(var(--acc-l),var(--acc) 55%,var(--acc-d));color:#04101f;border-color:var(--acc-l);font-weight:600}
+button.on:hover{color:#04101f;filter:brightness(1.08)}
+.ib{display:inline-flex;align-items:center;justify-content:center;padding:0 .5rem}
+.ib svg{width:1rem;height:1rem;display:block;pointer-events:none}
+/* Shuffle & Repeat: mentok kanan (sejajar di atas angka volume) */
+#shuf{margin-left:auto}
+
+/* Volume (dengan keterangan) */
+.volbox{display:flex;align-items:center;gap:.35rem;margin-left:auto}
+.volbox .vl{font-size:.6rem;font-weight:700;letter-spacing:.12rem;color:var(--acc-l)}
+.volbox input{width:5.2rem}
+.volbox .vp{font-family:Consolas,"SF Mono","Courier New",monospace;font-size:.65rem;color:var(--acc);min-width:2.1rem;text-align:right}
+#mute.muted{color:#7f8b9c}
+
+/* Petunjuk keyboard */
+.keys{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem 1rem;margin:.75rem .65rem 0;padding-top:.65rem;border-top:1px solid #28303c;font-size:.72rem;color:#a8b4c4}
+.keys .k{display:inline-flex;align-items:center;gap:.3rem}
+kbd{font-family:Consolas,"SF Mono","Courier New",monospace;font-size:.68rem;color:var(--acc-l);background:#0a0c10;border:1px solid var(--acc-d);border-bottom-width:2px;border-radius:.25rem;padding:.08rem .45rem;line-height:1.2}
+
+/* ===== Equalizer (tingginya mengikuti kolom kiri, slider memanjang mengisi ruang) ===== */
+#eq{position:absolute;inset:0;display:flex;flex-direction:column;overflow:hidden}
+.eqk{display:grid;grid-template-columns:repeat(2,1fr);gap:.5rem;padding:.2rem .9rem 0;flex:none}
+.eqs{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;padding:.9rem .9rem 0;flex:1;min-height:0}
+.grp{display:flex;flex-direction:column;align-items:center;min-width:0;min-height:0}
+.pair{display:flex;justify-content:space-around;align-items:stretch;width:100%;gap:.2rem;flex:1;min-height:0}
+.band{display:flex;flex-direction:column;align-items:center;gap:.3rem;min-width:0;min-height:0}
+.db{font-family:Consolas,"SF Mono","Courier New",monospace;font-size:.58rem;color:var(--acc);min-height:.8rem;line-height:.8rem}
+.fq{font-size:.62rem;color:#7a9cc4;white-space:nowrap}
+.ctlbox{flex:1;min-height:4.8rem;display:flex;align-items:center;justify-content:center}
+.band input{writing-mode:vertical-lr;direction:rtl;width:.9rem;height:100%;min-height:4.8rem;-webkit-appearance:slider-vertical;appearance:auto;accent-color:var(--acc)}
+.gcap{display:flex;flex-direction:column;align-items:center;text-align:center;gap:.12rem;width:100%;margin-top:.45rem;padding-top:.3rem;border-top:1px solid var(--acc-d)}
+.gcap b{font-size:.66rem;letter-spacing:.1rem;color:var(--acc-l);font-weight:700;text-transform:uppercase}
+.gcap small{font-size:.58rem;line-height:1.25;color:#8c98aa}
+
+/* Tombol putar besar (rotary) */
+.bk{position:relative;width:4.3rem;height:4.3rem;border-radius:50%;cursor:ns-resize;touch-action:none;user-select:none}
+.bk svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.bk .trk{fill:none;stroke:#14233a;stroke-width:4.5;stroke-linecap:round}
+.bk .val{fill:none;stroke:var(--acc);stroke-width:4.5;stroke-linecap:round;filter:drop-shadow(0 0 2px hsl(var(--h) 100% 62% / .8))}
+.bk .dot{fill:var(--acc-l);filter:drop-shadow(0 0 3px hsl(var(--h) 100% 82% / .9))}
+.bk .cap{position:absolute;inset:17%;border-radius:50%;background:radial-gradient(circle at 35% 28%,#5c6068,#1a1c20 70%);border:1px solid var(--acc-d);box-shadow:0 .25rem .55rem rgba(0,0,0,.85),inset 0 1px 0 rgba(255,255,255,.14),0 0 0 .18rem #0a0b0d,0 0 0 .22rem hsl(var(--h) 60% 22%);pointer-events:none}
+.bk .cap::before{content:"";position:absolute;inset:22%;border-radius:50%;background:radial-gradient(circle at 40% 35%,#2a2c30,#0d0e10);box-shadow:inset 0 1px .3rem rgba(0,0,0,.9)}
+.bk .cap i{position:absolute;inset:0;transform:rotate(var(--a,0deg))}
+.bk .cap i::after{content:"";position:absolute;left:50%;top:.14rem;width:.2rem;height:.55rem;margin-left:-.1rem;background:var(--acc);border-radius:.1rem;box-shadow:0 0 .35rem hsl(var(--h) 100% 62% / .85)}
+.bk.drag .cap{border-color:var(--acc-l)}
+.mm{position:absolute;bottom:-.1rem;font-size:.5rem;color:#4d6683;letter-spacing:.02rem;pointer-events:none}
+.mm.l{left:.15rem}
+.mm.r{right:.15rem}
+
+/* Playlist (kiri, di bawah pemutar) - tinggi tetap, isi bisa di-scroll */
+#pl{flex:none;display:flex;flex-direction:column}
+#pl .list{background:#04060a;margin:0 .65rem;border:1px solid #28303c;border-radius:.2rem;height:7rem;min-height:7rem;flex:none;overflow-y:auto;overflow-x:hidden;box-shadow:inset 0 1px .4rem rgba(0,0,0,.85);scrollbar-width:thin;scrollbar-color:var(--acc-d) #04060a}
+#pl .list::-webkit-scrollbar{width:.55rem}
+#pl .list::-webkit-scrollbar-track{background:#04060a}
+#pl .list::-webkit-scrollbar-thumb{background:linear-gradient(var(--acc-d),#12395f);border-radius:.3rem;border:1px solid #04060a}
+#pl .list::-webkit-scrollbar-thumb:hover{background:linear-gradient(var(--acc),var(--acc-d))}
+#pl .row{margin-top:.65rem;flex-wrap:wrap}
+#pl .row button{height:1.9rem;min-width:2.3rem}
+#pl .row .ib svg{width:1.1rem;height:1.1rem}
+.it{display:flex;align-items:center;padding:.32rem .65rem .32rem .4rem;font-size:.78rem;color:#bcc6d3;cursor:pointer;gap:.4rem;font-family:"Segoe UI",Arial,sans-serif;border-bottom:1px solid #14161a}
+.it .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Tombol putar kecil di setiap lagu */
+.it .pp{flex:none;width:1.1rem;height:1.1rem;display:inline-flex;align-items:center;justify-content:center;font-size:.55rem;color:var(--acc);border:1px solid transparent;border-radius:50%;opacity:.35;transition:opacity .15s,background .15s,border-color .15s}
+.it:hover .pp{opacity:1}
+.it .pp:hover{background:hsl(var(--h) 100% 62% / .18);border-color:var(--acc-d)}
+.it.cur{color:#04101f;background:linear-gradient(90deg,var(--acc),var(--acc-l));font-weight:600}
+.it.cur .pp{color:#04101f;opacity:.9}
+.it.cur .pp:hover{background:rgba(4,16,31,.18);border-color:rgba(4,16,31,.4)}
+.it:hover{background:#12202f}
+.it.cur:hover{background:linear-gradient(90deg,var(--acc),var(--acc-l))}
+.empty{color:#6f7c8e;font-size:.78rem;padding:1.1rem;line-height:1.6}
+
+/* Tombol ikon di equalizer */
+#eq .row .ib{min-width:2.1rem}
+#eq .row .ib svg{width:1.05rem;height:1.05rem}
+
+.hint{margin-top:.75rem;font-size:.7rem;color:var(--sub);text-align:center;line-height:1.5}
+#drop{position:fixed;inset:0;background:rgba(9,11,15,.85);display:none;align-items:center;justify-content:center;color:var(--acc-l);font-size:1.4rem;letter-spacing:.12rem;z-index:9;border:2px dashed var(--acc-d)}
+
+/* Layar sempit / zoom in: equalizer turun ke bawah */
+@media (max-width:47.5em){
+  #wrap{flex-direction:column;align-items:center;max-width:23.75rem;margin:0 auto}
+  #left,#right{width:100%}
+  #right{position:static;min-height:0}
+  #eq{position:static;overflow:visible}
+  .eqs{flex:none}
+  /* Slider dibuat setinggi tetap (tidak memanjang mengikuti layar) */
+  .grp,.pair{flex:none}
+  .ctlbox{flex:none;height:8.5rem;min-height:0}
+  .band input{height:8.5rem;min-height:0}
+}
+</style>
+<link rel="stylesheet" href="../../assets/frame.css">
+</head>
+<body data-root="../../" data-cat="tools" data-no="7" data-title="Amplix">
+<canvas id="bg" aria-hidden="true"></canvas>
+<div id="glow"></div>
+<div id="stage">
+<div id="wrap">
+  <!-- KIRI: pemutar + playlist di bawahnya -->
+  <div class="col" id="left">
+    <div class="win" id="main">
+      <div class="tb">AMPLIX</div>
+      <div class="row">
+        <div class="lcd" id="time">00:00</div>
+        <div class="lcd vizbox"><canvas id="viz" width="380" height="86"></canvas></div>
+      </div>
+      <div class="lcd" id="marq"><span id="title">Tambahkan lagu untuk mulai</span></div>
+      <div class="info"><span id="fmt">---</span><span id="st">STOP</span><span id="cnt">0 lagu</span></div>
+      <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Posisi lagu">
+      <div class="ctl">
+        <button id="prev" title="Sebelumnya">⏮</button>
+        <button id="play" title="Putar lagu terpilih">▶</button>
+        <button id="pause" title="Jeda">⏸</button>
+        <button id="stop" title="Berhenti">⏹</button>
+        <button id="next" title="Berikutnya">⏭</button>
+        <button id="add" title="Tambah file">⏏</button>
+        <button id="shuf" class="ib" title="Acak (Shuffle)" aria-label="Acak" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+        </button>
+        <button id="rep" class="ib" title="Ulangi lagu yang sedang diputar (Repeat)" aria-label="Ulangi lagu" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+        </button>
+      </div>
+      <div class="ctl" style="margin-top:.55rem">
+        <button id="eqb" class="ib on" title="Tampilkan / sembunyikan Equalizer" aria-label="Tampilkan atau sembunyikan Equalizer" aria-pressed="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+        </button>
+        <button id="plb" class="ib on" title="Tampilkan / sembunyikan Playlist" aria-label="Tampilkan atau sembunyikan Playlist" aria-pressed="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="14" y2="6"/><line x1="3" y1="12" x2="14" y2="12"/><line x1="3" y1="18" x2="10" y2="18"/><circle cx="18" cy="17" r="3"/><path d="M21 17V5"/></svg>
+        </button>
+        <button id="fxb" class="ib on" title="Efek warna & animasi latar mengikuti beat (hidup / mati)" aria-label="Efek warna mengikuti beat" aria-pressed="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        </button>
+        <div class="volbox" title="Volume">
+          <button id="mute" class="ib" title="Volume (klik untuk bisukan)" aria-label="Bisukan / aktifkan suara" aria-pressed="false"></button>
+          <span class="vl">VOL</span>
+          <input type="range" id="vol" min="0" max="100" value="75" aria-label="Volume">
+          <span class="vp" id="volv">75%</span>
+        </div>
+      </div>
+      <div class="keys">
+        <span class="k"><kbd>Spasi</kbd> Putar / Jeda</span>
+        <span class="k"><kbd>←</kbd><kbd>→</kbd> Mundur / Maju 5 detik</span>
+      </div>
+    </div>
+
+    <div class="win" id="pl">
+      <div class="tb">PLAYLIST</div>
+      <div class="list" id="list"></div>
+      <div class="row">
+        <button id="add2" class="ib" title="Tambah lagu" aria-label="Tambah lagu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+        <button id="rm" class="ib" title="Hapus lagu terpilih" aria-label="Hapus lagu terpilih">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+        </button>
+        <button id="clr" class="ib" title="Bersihkan seluruh playlist" aria-label="Bersihkan seluruh playlist">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="14" y2="6"/><line x1="3" y1="12" x2="11" y2="12"/><line x1="3" y1="18" x2="11" y2="18"/><line x1="16" y1="14" x2="22" y2="20"/><line x1="22" y1="14" x2="16" y2="20"/></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- KANAN: equalizer -->
+  <div class="col" id="right">
+    <div class="win" id="eq">
+      <div class="tb">EQUALIZER</div>
+      <div class="row" style="margin-bottom:.65rem">
+        <button id="eqon" class="ib on" title="Equalizer aktif / mati" aria-label="Equalizer aktif / mati" aria-pressed="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+        </button>
+        <button id="eqreset" class="ib" title="Reset semua ke 0 dB" aria-label="Reset equalizer">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+        </button>
+      </div>
+      <div class="eqk" id="eqk"></div>
+      <div class="eqs" id="eqs"></div>
+    </div>
+  </div>
+</div>
+<p class="hint">Pilih atau seret file MP3, OGG, WAV, atau FLAC ke halaman ini. File tetap di perangkat Anda dan tidak diunggah.</p>
+</div>
+<div id="drop">Lepas file musik di sini</div>
+<input type="file" id="file" accept="audio/*" multiple hidden>
+
+<script>
+const $=id=>document.getElementById(id);
+const audio=new Audio();audio.preload="metadata";
+let list=[],cur=-1,sel=-1,shuffle=false,repeat=false,ctx,analyser,bassAn,filters=[],eqOn=true,peaks=new Array(19).fill(0);
+
+/* ===== Penyesuaian zoom (halus, tidak membesar berlebihan) =====
+   Zoom 100% atau lebih  -> ukuran normal (16px)
+   Zoom out (mis. 50%)   -> hanya dinaikkan sedikit agar tidak terlalu kecil, maksimal 1.5x */
+function fit(){
+  const dpr=window.devicePixelRatio||1;
+  const boost=dpr<1?Math.min(1.5,1/Math.sqrt(dpr)):1;
+  document.documentElement.style.fontSize=(16*boost).toFixed(2)+"px";
+}
+addEventListener("resize",fit);
+
+/* ===== Konfigurasi Equalizer =====
+   t: "knob" = tombol putar besar, "slider" = geser vertikal
+   g: indeks kelompok (0 Bass, 1 Low-mid, 2 Mid, 3 High, 4 Treble) */
+const BANDS=[
+  {f:60,   l:"60 Hz",  t:"knob",  g:0},
+  {f:170,  l:"170 Hz", t:"knob",  g:0},
+  {f:310,  l:"310 Hz", t:"slider",g:1},
+  {f:600,  l:"600 Hz", t:"slider",g:1},
+  {f:1000, l:"1 kHz",  t:"knob",  g:2},
+  {f:3000, l:"3 kHz",  t:"knob",  g:2},
+  {f:6000, l:"6 kHz",  t:"slider",g:3},
+  {f:12000,l:"12 kHz", t:"slider",g:3},
+  {f:14000,l:"14 kHz", t:"slider",g:4},
+  {f:16000,l:"16 kHz", t:"slider",g:4}
+];
+const GROUPS=[
+  {n:"Bass",   d:"drum & bass"},
+  {n:"Low-mid",d:"kehangatan & badan suara"},
+  {n:"Vocal",    d:"vokal & instrumen utama"},
+  {n:"High",   d:"kejernihan & detail"},
+  {n:"Treble", d:"kilau & kesan udara"}
+];
+const eqVals=new Array(BANDS.length).fill(0);
+const paints=[];
+const fmtDb=v=>(v>0?"+":"")+v.toFixed(1);
+
+function setEq(i,v){
+  v=Math.max(-12,Math.min(12,Math.round(v*2)/2));
+  eqVals[i]=v;paints[i]();applyEq();
+}
+
+// Titik pada lingkaran (sudut dari atas, searah jarum jam)
+const PT=(deg,r)=>{const a=deg*Math.PI/180;return [(50+r*Math.sin(a)).toFixed(2),(50-r*Math.cos(a)).toFixed(2)]};
+const NS="http://www.w3.org/2000/svg";
+
+function buildKnob(i){
+  const R=44;
+  const k=document.createElement("div");k.className="bk";k.tabIndex=0;
+  k.setAttribute("role","slider");k.setAttribute("aria-label","EQ "+BANDS[i].l);
+  k.setAttribute("aria-valuemin","-12");k.setAttribute("aria-valuemax","12");
+
+  const svg=document.createElementNS(NS,"svg");svg.setAttribute("viewBox","0 0 100 100");
+  const trk=document.createElementNS(NS,"path");trk.setAttribute("class","trk");
+  const p0=PT(-135,R),p1=PT(135,R);
+  trk.setAttribute("d","M"+p0[0]+" "+p0[1]+"A"+R+" "+R+" 0 1 1 "+p1[0]+" "+p1[1]);
+  const val=document.createElementNS(NS,"path");val.setAttribute("class","val");
+  const dot=document.createElementNS(NS,"circle");dot.setAttribute("class","dot");dot.setAttribute("r","4.2");
+  svg.append(trk,val,dot);
+
+  const cap=document.createElement("div");cap.className="cap";
+  const ind=document.createElement("i");cap.appendChild(ind);
+
+  const mn=document.createElement("span");mn.className="mm l";mn.textContent="-12";
+  const mx=document.createElement("span");mx.className="mm r";mx.textContent="+12";
+  k.append(svg,cap,mn,mx);
+
+  const paint=()=>{
+    const th=eqVals[i]/12*135;
+    ind.style.setProperty("--a",th+"deg");
+    const pe=PT(th,R),pz=PT(0,R);
+    val.setAttribute("d",th===0?"":"M"+pz[0]+" "+pz[1]+"A"+R+" "+R+" 0 0 "+(th>0?1:0)+" "+pe[0]+" "+pe[1]);
+    dot.setAttribute("cx",pe[0]);dot.setAttribute("cy",pe[1]);
+    k.setAttribute("aria-valuenow",eqVals[i]);
+    k.title=BANDS[i].l+": "+fmtDb(eqVals[i])+" dB (seret naik/turun, scroll, klik 2x untuk reset)";
+  };
+
+  let sy=0,sv=0;
+  k.addEventListener("pointerdown",e=>{k.setPointerCapture(e.pointerId);sy=e.clientY;sv=eqVals[i];k.classList.add("drag");k.focus();e.preventDefault()});
+  k.addEventListener("pointermove",e=>{if(!k.hasPointerCapture(e.pointerId))return;setEq(i,sv+(sy-e.clientY)*0.15)});
+  const end=()=>k.classList.remove("drag");
+  k.addEventListener("pointerup",end);k.addEventListener("pointercancel",end);
+  k.addEventListener("wheel",e=>{e.preventDefault();setEq(i,eqVals[i]+(e.deltaY<0?.5:-.5))},{passive:false});
+  k.addEventListener("dblclick",()=>setEq(i,0));
+  k.addEventListener("keydown",e=>{
+    const m={ArrowUp:.5,ArrowRight:.5,ArrowDown:-.5,ArrowLeft:-.5,PageUp:3,PageDown:-3};
+    if(e.key in m){e.preventDefault();e.stopPropagation();setEq(i,eqVals[i]+m[e.key])}
+    else if(e.key==="Home"){e.preventDefault();e.stopPropagation();setEq(i,0)}
+  });
+  return {el:k,paint};
+}
+
+function buildSlider(i){
+  const r=document.createElement("input");
+  r.type="range";r.min=-12;r.max=12;r.step=.5;r.value=0;
+  r.setAttribute("aria-label","EQ "+BANDS[i].l);
+  r.addEventListener("input",()=>setEq(i,+r.value));
+  return {el:r,paint:()=>{r.value=eqVals[i];r.title=BANDS[i].l+": "+fmtDb(eqVals[i])+" dB"}};
+}
+
+function buildBand(i){
+  const d=document.createElement("div");d.className="band";
+  const db=document.createElement("span");db.className="db";
+  const lb=document.createElement("span");lb.className="fq";lb.textContent=BANDS[i].l;
+  const ctrl=BANDS[i].t==="knob"?buildKnob(i):buildSlider(i);
+  let box=ctrl.el;
+  if(BANDS[i].t==="slider"){box=document.createElement("div");box.className="ctlbox";box.appendChild(ctrl.el)}
+  paints[i]=()=>{ctrl.paint();db.textContent=fmtDb(eqVals[i])};
+  d.append(db,box,lb);
+  return d;
+}
+
+function buildGroup(gi,host){
+  const grp=document.createElement("div");grp.className="grp";
+  const pair=document.createElement("div");pair.className="pair";
+  BANDS.forEach((b,i)=>{if(b.g===gi)pair.appendChild(buildBand(i))});
+  const cap=document.createElement("div");cap.className="gcap";
+  const t=document.createElement("b");t.textContent=GROUPS[gi].n;
+  const s=document.createElement("small");s.textContent=GROUPS[gi].d;
+  cap.append(t,s);
+  grp.append(pair,cap);host.appendChild(grp);
+}
+// Baris atas: tombol putar besar (Bass & Mid). Baris bawah: slider (Low-mid, High, Treble)
+buildGroup(0,$("eqk"));buildGroup(2,$("eqk"));
+buildGroup(1,$("eqs"));buildGroup(3,$("eqs"));buildGroup(4,$("eqs"));
+paints.forEach(p=>p());
+
+function applyEq(){
+  if(!filters.length)return;
+  filters.forEach((flt,i)=>{flt.gain.value=eqOn?eqVals[i]:0});
+}
+$("eqon").onclick=e=>{eqOn=!eqOn;e.currentTarget.classList.toggle("on",eqOn);e.currentTarget.setAttribute("aria-pressed",eqOn);applyEq()};
+$("eqreset").onclick=()=>{BANDS.forEach((_,i)=>setEq(i,0))};
+
+// Web Audio graph (dibuat saat interaksi pertama)
+let bassData=null;
+function initAudio(){
+  if(ctx)return;
+  ctx=new (window.AudioContext||window.webkitAudioContext)();
+  const src=ctx.createMediaElementSource(audio);
+  let node=src;
+  BANDS.forEach(b=>{const f=ctx.createBiquadFilter();f.type="peaking";f.frequency.value=b.f;f.Q.value=1.2;f.gain.value=0;node.connect(f);node=f;filters.push(f)});
+  analyser=ctx.createAnalyser();analyser.fftSize=128;analyser.smoothingTimeConstant=.8;
+  node.connect(analyser);analyser.connect(ctx.destination);
+  // Analyser khusus bass (resolusi tinggi) untuk mendeteksi beat / hentakan kick
+  bassAn=ctx.createAnalyser();bassAn.fftSize=1024;bassAn.smoothingTimeConstant=.3;
+  node.connect(bassAn);
+  bassData=new Uint8Array(bassAn.frequencyBinCount);
+  applyEq();
+}
+
+/* ===== Penyimpanan playlist (IndexedDB) =====
+   File lagu disalin ke penyimpanan browser (tetap di perangkat, tidak diunggah ke mana pun),
+   sehingga saat halaman dibuka ulang playlist langsung muncul tanpa menambah lagu lagi. */
+const DB_NAME="amplix",STORE="tracks";
+let dbp=null;
+function db(){
+  if(!dbp)dbp=new Promise((res,rej)=>{
+    if(!window.indexedDB){rej(new Error("IndexedDB tidak tersedia"));return}
+    const r=indexedDB.open(DB_NAME,1);
+    r.onupgradeneeded=()=>r.result.createObjectStore(STORE,{keyPath:"id"});
+    r.onsuccess=()=>res(r.result);
+    r.onerror=()=>rej(r.error);
+  });
+  return dbp;
+}
+function dbTx(mode,fn){
+  return db().then(d=>new Promise((res,rej)=>{
+    const tx=d.transaction(STORE,mode),st=tx.objectStore(STORE);
+    const req=fn(st);
+    tx.oncomplete=()=>res(req&&req.result);
+    tx.onerror=tx.onabort=()=>rej(tx.error);
+  }));
+}
+const dbPut=rec=>dbTx("readwrite",s=>s.put(rec)).catch(()=>{});
+const dbDel=id=>dbTx("readwrite",s=>s.delete(id)).catch(()=>{});
+const dbClear=()=>dbTx("readwrite",s=>s.clear()).catch(()=>{});
+const dbAll=()=>dbTx("readonly",s=>s.getAll());
+// Minta browser agar penyimpanan ini tidak dihapus otomatis
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+const saveSel=()=>{try{localStorage.setItem("amplix.sel",list[sel]?list[sel].id:"")}catch(e){}};
+
+// Playlist
+function fmt(s){if(!isFinite(s))return"--:--";s=Math.floor(s);return String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0")}
+function render(){
+  const L=$("list");
+  const keep=L.scrollTop;
+  if(!list.length){L.innerHTML='<div class="empty">Playlist kosong. Tekan tombol ⏏ atau + , atau seret file musik ke sini.</div>';}
+  else{L.innerHTML="";list.forEach((t,i)=>{
+    const d=document.createElement("div");d.className="it"+(i===cur?" cur":"")+(i===sel&&i!==cur?" sel":"");
+    d.innerHTML='<span class="pp" title="Putar lagu ini">▶</span><span class="n"></span><span>'+fmt(t.dur)+'</span>';
+    d.children[1].textContent=(i+1)+". "+t.name;
+    d.title="Klik 2x atau tekan ▶ untuk memutar";
+    d.onclick=()=>{sel=i;saveSel();render()};
+    d.ondblclick=()=>playIdx(i);
+    d.querySelector(".pp").onclick=e=>{
+      e.stopPropagation();
+      if(i===cur){audio.paused?(initAudio(),ctx.resume(),audio.play()):audio.pause()}
+      else playIdx(i);
+    };
+    if(i===sel&&i!==cur)d.style.outline="1px dotted var(--acc-d)";
+    L.appendChild(d)});
+    // pertahankan posisi scroll, lalu pastikan lagu terpilih / diputar terlihat
+    L.scrollTop=keep;
+    const target=L.children[sel>=0?sel:cur];
+    if(target)target.scrollIntoView({block:"nearest"});
+  }
+  $("cnt").textContent=list.length+" lagu";
+}
+
+/* ===== Urutan abjad =====
+   Lagu yang ditambahkan disisipkan sesuai abjad (A-Z) berdasarkan nama file.
+   - Tidak membedakan huruf besar/kecil, aksen diabaikan (mis. "Céline" dibaca "Celine")
+   - Angka dibaca sebagai bilangan (mis. "2" sebelum "10")
+   - Lagu yang sedang diputar / dipilih tetap terjaga walau posisinya bergeser */
+const collator=new Intl.Collator("id",{numeric:true,sensitivity:"base"});
+const cmpTrack=(a,b)=>collator.compare(a.name,b.name);
+function insertSorted(t){
+  let lo=0,hi=list.length;
+  while(lo<hi){
+    const mid=(lo+hi)>>1;
+    if(cmpTrack(list[mid],t)<=0)lo=mid+1;else hi=mid;
+  }
+  list.splice(lo,0,t);
+}
+function trackTitle(i){
+  const t=list[i];
+  return (i+1)+". "+t.name+" ("+fmt(t.dur)+")   ***  ";
+}
+
+// Baca durasi lagu di latar belakang
+function loadDur(t){
+  const a=new Audio();a.preload="metadata";a.src=t.url;
+  a.onloadedmetadata=()=>{t.dur=a.duration;if(cur>=0&&list[cur]===t)$("title").textContent=trackTitle(cur);render()};
+}
+
+function addFiles(files){
+  // Ingat lagu yang sedang diputar & dipilih, agar indeksnya bisa dihitung ulang setelah penyisipan
+  const curT=cur>=0?list[cur]:null,selT=sel>=0?list[sel]:null;
+  [...files].filter(f=>f.type.startsWith("audio/")||/\.(mp3|ogg|wav|flac|m4a|aac|opus)$/i.test(f.name)).forEach(f=>{
+    // Lewati lagu yang sama persis (nama & ukuran) agar tidak dobel
+    if(list.some(x=>x.fname===f.name&&x.size===f.size))return;
+    const id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+    const t={id,fname:f.name,name:f.name.replace(/\.[^.]+$/,""),ext:(f.name.split(".").pop()||"").toUpperCase(),url:URL.createObjectURL(f),dur:NaN,size:f.size};
+    insertSorted(t);
+    dbPut({id,fname:t.fname,name:t.name,ext:t.ext,size:t.size,blob:f});
+    loadDur(t);
+  });
+  cur=curT?list.indexOf(curT):-1;
+  sel=selT?list.indexOf(selT):-1;
+  // Tidak langsung memutar: pengguna bebas memilih lagu mana yang mau diputar
+  if(sel<0&&list.length)sel=0;
+  // Perbarui nomor urut pada teks berjalan bila lagu yang sedang diputar bergeser
+  if(cur>=0)$("title").textContent=trackTitle(cur);
+  saveSel();
+  render();
+}
+
+// Muat kembali playlist yang tersimpan saat halaman dibuka
+async function restore(){
+  let recs=[];
+  try{recs=await dbAll()||[]}catch(e){return}
+  if(!recs.length)return;
+  let savedId="";try{savedId=localStorage.getItem("amplix.sel")||""}catch(e){}
+  recs.forEach(r=>{
+    if(!r.blob)return;
+    const t={id:r.id,fname:r.fname||r.name,name:r.name,ext:r.ext,url:URL.createObjectURL(r.blob),dur:NaN,size:r.size};
+    insertSorted(t);loadDur(t);
+  });
+  const k=list.findIndex(x=>x.id===savedId);
+  sel=k>=0?k:(list.length?0:-1);
+  render();
+}
+function playIdx(i){
+  if(i<0||i>=list.length)return;
+  initAudio();ctx.resume();
+  cur=i;sel=i;saveSel();const t=list[i];audio.src=t.url;audio.play().catch(()=>{});
+  $("title").textContent=trackTitle(i);
+  $("fmt").textContent=t.ext+"  "+(t.size/1048576).toFixed(1)+"MB";
+  render();
+}
+function nextIdx(dir){
+  if(!list.length)return -1;
+  if(shuffle&&list.length>1){let n;do{n=Math.floor(Math.random()*list.length)}while(n===cur);return n}
+  let n=cur+dir;
+  if(n>=list.length)return repeat?0:-1;
+  if(n<0)return repeat?list.length-1:0;
+  return n;
+}
+
+// Kontrol
+// Tombol Putar: memutar lagu yang sedang dipilih di playlist (atau melanjutkan bila itu lagu yang sama)
+$("play").onclick=()=>{
+  if(!list.length)return;
+  if(cur<0||(sel>=0&&sel!==cur)){playIdx(sel>=0?sel:0)}
+  else{initAudio();ctx.resume();audio.play()}
+};
+$("pause").onclick=()=>audio.paused?audio.play():audio.pause();
+// Putar / jeda dengan satu fungsi (dipakai tombol Spasi):
+// - belum ada lagu yang dimuat -> putar lagu terpilih di playlist
+// - sedang jeda -> lanjutkan lagu yang sedang dimuat
+// - sedang main -> jeda
+function togglePlay(){
+  if(!list.length)return;
+  if(cur<0||!audio.src){playIdx(sel>=0?sel:0);return}
+  if(audio.paused){initAudio();ctx.resume();audio.play().catch(()=>{})}
+  else audio.pause();
+}
+$("stop").onclick=()=>{audio.pause();audio.currentTime=0};
+$("next").onclick=()=>{const n=nextIdx(1);if(n>=0)playIdx(n)};
+$("prev").onclick=()=>{if(audio.currentTime>3){audio.currentTime=0}else{const n=nextIdx(-1);if(n>=0)playIdx(n)}};
+$("add").onclick=$("add2").onclick=()=>$("file").click();
+$("file").onchange=e=>{addFiles(e.target.files);e.target.value=""};
+$("shuf").onclick=e=>{shuffle=!shuffle;e.currentTarget.classList.toggle("on",shuffle);e.currentTarget.setAttribute("aria-pressed",shuffle)};
+// Ulang: lagu yang sedang diputar diulang terus (audio.loop), tidak pindah ke lagu berikutnya
+$("rep").onclick=e=>{repeat=!repeat;audio.loop=repeat;e.currentTarget.classList.toggle("on",repeat);e.currentTarget.setAttribute("aria-pressed",repeat)};
+// EQ (kolom kanan) & PL (di bawah pemutar): yang dimatikan disembunyikan, sisanya otomatis berada di tengah
+$("eqb").onclick=e=>{const el=$("right");const s=el.style.display==="none";el.style.display=s?"":"none";e.currentTarget.classList.toggle("on",s);e.currentTarget.setAttribute("aria-pressed",s)};
+$("plb").onclick=e=>{const el=$("pl");const s=el.style.display==="none";el.style.display=s?"":"none";e.currentTarget.classList.toggle("on",s);e.currentTarget.setAttribute("aria-pressed",s)};
+$("rm").onclick=()=>{
+  if(sel<0||sel>=list.length)return;
+  URL.revokeObjectURL(list[sel].url);dbDel(list[sel].id);list.splice(sel,1);
+  if(sel===cur){audio.pause();audio.removeAttribute("src");cur=-1;$("title").textContent="Tambahkan lagu untuk mulai"}
+  else if(sel<cur){cur--;$("title").textContent=trackTitle(cur)}
+  sel=Math.min(sel,list.length-1);saveSel();render();
+};
+$("clr").onclick=()=>{list.forEach(t=>URL.revokeObjectURL(t.url));dbClear();list=[];cur=sel=-1;saveSel();audio.pause();audio.removeAttribute("src");$("title").textContent="Tambahkan lagu untuk mulai";render()};
+
+// Volume + tombol bisukan
+const ICON_ON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>';
+const ICON_OFF='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>';
+function updateVol(){
+  const v=+$("vol").value,m=audio.muted||v===0;
+  $("mute").innerHTML=m?ICON_OFF:ICON_ON;
+  $("mute").classList.toggle("muted",m);
+  $("mute").setAttribute("aria-pressed",audio.muted);
+  $("volv").textContent=(audio.muted?0:v)+"%";
+}
+$("vol").oninput=e=>{audio.volume=e.target.value/100;if(audio.muted&&+e.target.value>0)audio.muted=false;updateVol()};
+$("mute").onclick=()=>{audio.muted=!audio.muted;updateVol()};
+audio.volume=.75;updateVol();
+
+let seeking=false,remain=false;
+$("seek").oninput=()=>{seeking=true;if(audio.duration)audio.currentTime=$("seek").value/1000*audio.duration};
+$("seek").onchange=()=>seeking=false;
+$("time").onclick=()=>remain=!remain;
+audio.onended=()=>{
+  // Mode Ulang aktif: putar ulang lagu yang sama, jangan lanjut ke lagu berikutnya
+  if(repeat&&cur>=0){audio.currentTime=0;initAudio();ctx.resume();audio.play().catch(()=>{});return}
+  const n=nextIdx(1);if(n>=0)playIdx(n);else{$("st").textContent="STOP"}
+};
+audio.onplay=()=>$("st").textContent="PLAY";
+audio.onpause=()=>$("st").textContent=audio.currentTime===0?"STOP":"PAUSE";
+audio.ontimeupdate=()=>{
+  const d=audio.duration,c=audio.currentTime;
+  $("time").textContent=(remain&&isFinite(d)?"-":"")+fmt(remain&&isFinite(d)?d-c:c);
+  if(!seeking&&d)$("seek").value=c/d*1000;
+};
+audio.onerror=()=>{if(cur>=0)$("title").textContent="Gagal memutar file ini.  ***  "};
+
+/* ===== Efek warna gradasi yang berdenyut mengikuti beat =====
+   - Energi bass (±43-215 Hz) dibandingkan dengan rata-ratanya; lonjakan = beat
+   - beat  : kekuatan denyut (0..1), meluruh cepat -> mengatur glow, latar, & ukuran
+   - hue   : bergeser pelan (cyan - biru - ungu) + "kick" lompatan warna di tiap beat
+   - beatHit: penanda sesaat "baru saja ada beat", dipakai animasi latar untuk memunculkan not baru */
+const root=document.documentElement;
+const BASE_H=212;
+const reduceMotion=!!(window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches);
+let fxOn=!reduceMotion;
+let beat=0,kick=0,lvl=0,avgE=0,lastBeat=0,hPhase=0,lastT=0,curH=BASE_H,shownBeat=-1,beatHit=false;
+function setFx(h,b){
+  root.style.setProperty("--h",h.toFixed(1));
+  root.style.setProperty("--beat",b.toFixed(3));
+}
+function fx(t,dt){
+  if(!fxOn){
+    if(shownBeat!==0||curH!==BASE_H){beat=kick=lvl=0;curH=BASE_H;shownBeat=0;setFx(BASE_H,0)}
+    return;
+  }
+  const decay=Math.pow(.88,dt/16.7);
+  beat*=decay;kick*=Math.pow(.95,dt/16.7);
+  let e=0;
+  if(bassAn&&!audio.paused){
+    bassAn.getByteFrequencyData(bassData);
+    let s=0;for(let k=1;k<=5;k++)s+=bassData[k];
+    e=s/5/255;
+    if(e>avgE*1.18+.03&&e>.28&&t-lastBeat>170){
+      beat=Math.min(1,.55+(e-avgE)*3);kick=1;lastBeat=t;beatHit=true;
+    }
+    avgE+=(e-avgE)*.05;
+    hPhase+=dt*.00012;
+  }else{
+    avgE*=.98;
+  }
+  lvl+=(e-lvl)*.2;
+  const out=Math.min(1,beat+lvl*.12);
+  curH=BASE_H+Math.sin(hPhase*6.2832)*38+kick*28;
+  shownBeat=out;
+  setFx(curH,out);
+}
+$("fxb").onclick=e=>{
+  fxOn=!fxOn;
+  e.currentTarget.classList.toggle("on",fxOn);
+  e.currentTarget.setAttribute("aria-pressed",fxOn);
+};
+if(!fxOn){$("fxb").classList.remove("on");$("fxb").setAttribute("aria-pressed","false")}
+
+/* ===== Animasi latar: paranada (tangga nada) & not nada =====
+   1) Tiga paranada (5 garis) bergelombang pelan di seluruh layar; gelombangnya membesar saat beat.
+   2) Di atas tiap paranada, not-not bergerak ke kanan membentuk tangga nada naik (do-re-mi-...),
+      menempel mengikuti gelombang garis.
+   3) Simbol not (♩ ♪ ♫ ♬) melayang naik sambil bergoyang; makin banyak & cepat saat musik keras,
+      dan ada semburan not baru di setiap beat.
+   Warna semuanya mengikuti hue (curH) + denyut beat, jadi selalu menyesuaikan warna pemutar.
+   Tombol petir (efek warna) juga mematikan/menyalakan beat pada animasi ini; animasi dasar
+   tetap bergerak pelan. Bila sistem meminta "kurangi gerakan", animasi latar tidak dijalankan. */
+const bgc=$("bg"),bg=bgc.getContext("2d");
+let BW=0,BH=0,GAP=12,staves=[],floats=[];
+const GLYPHS=["♩","♪","♫","♬"];
+const FLOAT_BASE=26,FLOAT_MAX=70;
+const rnd=(a,b)=>a+Math.random()*(b-a);
+
+function newFloat(fromBottom,temp,x){
+  const size=rnd(14,40);
+  return {
+    x0:x!=null?x:rnd(0,BW),
+    y:fromBottom?BH+rnd(10,60):rnd(0,BH),
+    size,
+    vy:rnd(.25,.75)*(.6+size/40),      // makin besar makin cepat (kesan kedalaman)
+    ph:rnd(0,6.28),fr:rnd(.0005,.0014),amp:rnd(8,34),
+    g:GLYPHS[(Math.random()*GLYPHS.length)|0],
+    ho:rnd(-45,70),                     // selisih hue agar warnanya bervariasi
+    al:rnd(.22,.55)*(size>30?.8:1),
+    temp:!!temp
+  };
+}
+function newStaves(){
+  GAP=Math.max(10,Math.min(16,BH/62));
+  const tops=[.14,.46,.78];
+  staves=tops.map((f,si)=>{
+    const notes=[];
+    const n=Math.max(6,Math.round(BW/170));
+    for(let i=0;i<n;i++){
+      notes.push({x:(i+Math.random()*.4)/n*BW,step:i%9<=4?i%9:8-i%9}); // naik lalu turun: 0..4..0
+    }
+    return {top:f*BH,si,notes,spd:.28+si*.07,dir:si===1?-1:1};
+  });
+}
+function bgResize(){
+  const dpr=Math.min(2,window.devicePixelRatio||1);
+  BW=window.innerWidth;BH=window.innerHeight;
+  bgc.width=Math.round(BW*dpr);bgc.height=Math.round(BH*dpr);
+  bg.setTransform(dpr,0,0,dpr,0,0);
+  newStaves();
+  const want=Math.round(FLOAT_BASE*Math.min(1.4,Math.max(.6,BW*BH/(1280*720))));
+  floats=[];for(let i=0;i<want;i++)floats.push(newFloat(false,false));
+}
+// Tinggi gelombang garis di posisi x (dipakai garis & not agar menempel)
+function waveAt(x,si,li,t,b){
+  return Math.sin(x*.0045+t*.0007+si*1.7+li*.35)*(5+b*13)+Math.sin(x*.011-t*.0011+si)*(2+b*5);
+}
+function bgDraw(t,dt){
+  bg.clearRect(0,0,BW,BH);
+  if(reduceMotion)return;
+  const k=dt/16.7;
+  const b=Math.max(0,shownBeat),h=curH;
+  const energy=fxOn?lvl:0;
+  bg.globalCompositeOperation="lighter";
+
+  // --- 1) Paranada ---
+  bg.lineWidth=1.2;
+  for(const s of staves){
+    bg.strokeStyle="hsla("+((h+s.si*30)%360).toFixed(1)+",90%,"+(58+b*14).toFixed(0)+"%,"+(.09+b*.2).toFixed(3)+")";
+    for(let li=0;li<5;li++){
+      bg.beginPath();
+      const y0=s.top+li*GAP;
+      for(let x=-10;x<=BW+10;x+=22){
+        const y=y0+waveAt(x,s.si,0,t,b);
+        x===-10?bg.moveTo(x,y):bg.lineTo(x,y);
+      }
+      bg.stroke();
+    }
+  }
+
+  // --- 2) Tangga nada: not berjalan di atas paranada ---
+  for(const s of staves){
+    const sp=s.spd*(1+energy*3+b*1.6)*k*s.dir;
+    for(const n of s.notes){
+      n.x+=sp;
+      if(n.x>BW+30)n.x=-30;else if(n.x<-30)n.x=BW+30;
+      const y=s.top+4*GAP-n.step*GAP/2+waveAt(n.x,s.si,0,t,b);
+      const sc=1+b*.3;
+      const hue=(h+s.si*30+n.step*9)%360;
+      bg.fillStyle="hsla("+hue.toFixed(1)+",100%,"+(66+b*14).toFixed(0)+"%,"+(.3+b*.45).toFixed(3)+")";
+      bg.strokeStyle=bg.fillStyle;bg.lineWidth=1.6;
+      const rx=GAP*.66*sc,ry=GAP*.46*sc;
+      bg.beginPath();bg.ellipse(n.x,y,rx,ry,-.4,0,6.2832);bg.fill();
+      // tiang: ke atas untuk nada rendah, ke bawah untuk nada tinggi
+      const up=n.step<4;
+      const sx=up?n.x+rx*.9:n.x-rx*.9;
+      bg.beginPath();bg.moveTo(sx,y);bg.lineTo(sx,y+(up?-1:1)*GAP*3.2*sc);bg.stroke();
+      // garis bantu (ledger) saat nada di bawah garis pertama
+      if(n.step===0){bg.lineWidth=1;bg.beginPath();bg.moveTo(n.x-rx*1.5,y);bg.lineTo(n.x+rx*1.5,y);bg.stroke()}
+    }
+  }
+
+  // --- 3) Not melayang ---
+  if(beatHit){
+    beatHit=false;
+    if(fxOn&&floats.length<FLOAT_MAX){
+      const cnt=2+((Math.random()*3)|0);
+      for(let i=0;i<cnt&&floats.length<FLOAT_MAX;i++)floats.push(newFloat(true,true));
+    }
+  }
+  bg.textAlign="center";bg.textBaseline="middle";
+  for(let i=floats.length-1;i>=0;i--){
+    const f=floats[i];
+    f.y-=f.vy*k*(1+energy*2.2+b*1.5);
+    f.ph+=f.fr*dt;
+    if(f.y<-50){
+      if(f.temp){floats.splice(i,1);continue}
+      Object.assign(f,newFloat(true,false));
+    }
+    const x=f.x0+Math.sin(f.ph)*f.amp;
+    const rot=Math.sin(f.ph*1.3)*.35;
+    const fade=Math.min(1,Math.max(0,(f.y+50)/140))*Math.min(1,Math.max(0,(BH+60-f.y)/90));
+    const sz=f.size*(1+b*.18);
+    bg.save();
+    bg.translate(x,f.y);bg.rotate(rot);
+    bg.font=sz.toFixed(1)+'px "Segoe UI Symbol","Noto Music","Apple Symbols","DejaVu Sans",sans-serif';
+    bg.fillStyle="hsla("+((h+f.ho)%360+360)%360+",100%,"+(64+b*16).toFixed(0)+"%,"+Math.min(.9,f.al*fade*(1+b*.9)).toFixed(3)+")";
+    bg.fillText(f.g,0,0);
+    bg.restore();
+  }
+  bg.globalCompositeOperation="source-over";
+}
+addEventListener("resize",bgResize);
+bgResize();
+
+// Spektrum (warna mengikuti hue + beat)
+const cv=$("viz"),g=cv.getContext("2d");
+function draw(t){
+  requestAnimationFrame(draw);
+  t=t||performance.now();
+  const dt=lastT?Math.min(100,t-lastT):16.7;lastT=t;
+  fx(t,dt);
+  bgDraw(t,dt);
+
+  const w=cv.width,h=cv.height;g.clearRect(0,0,w,h);
+  const bw=Math.floor(w/19);
+  const hh=curH.toFixed(1),bl=Math.max(0,shownBeat)*10;
+  const cLow="hsl("+hh+" 70% "+(36+bl*.5)+"%)",cMid="hsl("+hh+" 100% "+(62+bl)+"%)",cHi="hsl("+hh+" 100% "+(90+bl*.2)+"%)",cPk="hsl("+hh+" 100% 82%)";
+  let data=null;
+  if(analyser&&!audio.paused){data=new Uint8Array(analyser.frequencyBinCount);analyser.getByteFrequencyData(data)}
+  for(let i=0;i<19;i++){
+    let v=0;
+    if(data){const s=Math.floor(Math.pow(i/19,1.6)*40)+1;let m=0;for(let k=s;k<s+3;k++)m=Math.max(m,data[k]||0);v=m/255}
+    const bh=Math.round(v*h);
+    peaks[i]=Math.max(bh,peaks[i]-1.2);
+    for(let y=0;y<bh;y+=6){
+      const r=y/h;g.fillStyle=r<.5?cLow:r<.8?cMid:cHi;
+      g.fillRect(i*bw+2,h-y-4,bw-4,4);
+    }
+    g.fillStyle=cPk;g.fillRect(i*bw+2,h-peaks[i]-7,bw-4,4);
+  }
+}
+draw();
+
+// Seret & lepas, keyboard
+let dc=0;
+addEventListener("dragenter",e=>{e.preventDefault();dc++;$("drop").style.display="flex"});
+addEventListener("dragleave",e=>{dc--;if(dc<=0){dc=0;$("drop").style.display="none"}});
+addEventListener("dragover",e=>e.preventDefault());
+addEventListener("drop",e=>{e.preventDefault();dc=0;$("drop").style.display="none";addFiles(e.dataTransfer.files)});
+/* Spasi = Putar / Jeda, di mana pun fokusnya (termasuk setelah mengklik tombol).
+   - preventDefault pada keydown DAN keyup: mencegah halaman ter-scroll dan mencegah tombol yang
+     sedang fokus ikut "terklik" (browser mengaktifkan tombol saat Spasi dilepas).
+   - e.repeat diabaikan agar menahan Spasi tidak membuat lagu putar-jeda berulang kali.
+   - Tombol yang difokus lewat keyboard tetap bisa diaktifkan dengan Enter. */
+const isSpace=e=>e.code==="Space"||e.key===" "||e.key==="Spacebar";
+const hasMod=e=>e.ctrlKey||e.metaKey||e.altKey;
+addEventListener("keydown",e=>{
+  if(hasMod(e))return;
+  if(isSpace(e)){
+    e.preventDefault();
+    if(!e.repeat)togglePlay();
+    return;
+  }
+  if(e.target.tagName==="INPUT"&&e.target.type!=="range")return;
+  if(e.code==="ArrowRight"&&e.target.type!=="range")audio.currentTime+=5;
+  else if(e.code==="ArrowLeft"&&e.target.type!=="range")audio.currentTime-=5;
+},true);
+addEventListener("keyup",e=>{if(!hasMod(e)&&isSpace(e))e.preventDefault()},true);
+render();
+fit();
+restore();
+</script>
+<script src="../../assets/site.js" data-root="../../"></script>
+</body>
+</html>

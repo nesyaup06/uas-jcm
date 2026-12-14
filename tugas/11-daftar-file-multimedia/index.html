@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Daftar File Multimedia</title>
+    
+<link rel="stylesheet" href="../../assets/frame.css">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body data-root="../../" data-cat="tools" data-no="11" data-title="Daftar File Multimedia">
+
+<div class="container" id="app"></div>
+
+<script>
+// ============================================================
+// Penyimpanan: IndexedDB (browser). Pengganti MySQL + folder uploads/.
+// ============================================================
+const DB_NAME = 'daftar-file-multimedia';
+const STORE = 'multimedia';
+
+function openDB() {
+    return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = () => {
+            req.result.createObjectStore(STORE, { keyPath: 'id', autoIncrement: true });
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+    });
+}
+
+async function tx(mode, fn) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+        const t = db.transaction(STORE, mode);
+        const req = fn(t.objectStore(STORE));
+        t.oncomplete = () => resolve(req ? req.result : undefined);
+        t.onerror = () => reject(t.error);
+    });
+}
+
+const dbAll = () => tx('readonly', (s) => s.getAll());
+const dbGet = (id) => tx('readonly', (s) => s.get(id));
+const dbAdd = (item) => tx('readwrite', (s) => s.add(item));
+const dbPut = (item) => tx('readwrite', (s) => s.put(item));
+const dbDelete = (id) => tx('readwrite', (s) => s.delete(id));
+
+// ============================================================
+// Util
+// ============================================================
+const app = document.getElementById('app');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let urls = [];
+const clearUrls = () => { urls.forEach(URL.revokeObjectURL); urls = []; };
+const makeUrl = (blob) => { const u = URL.createObjectURL(blob); urls.push(u); return u; };
+const nowText = () => new Date().toLocaleString('id-ID');
+
+function extOf(name) {
+    return (name.split('.').pop() || '').toLowerCase();
+}
+
+// ============================================================
+// Halaman: daftar
+// ============================================================
+async function renderList(notice = '') {
+    clearUrls();
+    const rows = (await dbAll()).sort((a, b) => b.id - a.id);
+
+    app.innerHTML = `
+        <h2>Daftar File Multimedia</h2>
+        ${notice ? `<div class="pesan">${esc(notice)}</div>` : ''}
+        <a class="btn" href="#/upload">+ Upload Baru</a>
+        <div id="items"></div>`;
+
+    const box = document.getElementById('items');
+    if (rows.length === 0) {
+        box.innerHTML = '<p>Belum ada file. Klik "+ Upload Baru" untuk menambahkan.</p>';
+        return;
+    }
+
+    rows.forEach((row) => {
+        const ext = row.file_type;
+        const url = makeUrl(row.blob);
+        let media;
+        if (['jpg', 'jpeg', 'png', 'gif'].includes(ext)) {
+            media = `<img src="${url}" width="200" alt="">`;
+        } else if (['mp4', 'webm'].includes(ext)) {
+            media = `<video width="320" controls><source src="${url}" type="video/${ext}"></video>`;
+        } else if (['mp3', 'wav'].includes(ext)) {
+            media = `<audio controls><source src="${url}" type="audio/${ext}"></audio>`;
+        } else {
+            media = `<a href="${url}" download="${esc(row.file_name)}">Download File</a>`;
+        }
+
+        const div = document.createElement('div');
+        div.className = 'item';
+        div.innerHTML = `
+            <h3>${esc(row.title)}</h3>
+            <p>${esc(row.description)}</p>
+            <p class="meta">
+                <span class="badge">${esc(ext)}</span>
+                &nbsp;Upload: ${esc(row.uploaded_at)}
+            </p>
+            ${media}
+            <div class="aksi">
+                <a class="btn btn-sm btn-light" href="#/edit/${row.id}">Edit</a>
+                <button class="btn btn-sm" data-delete="${row.id}">Delete</button>
+            </div>`;
+        box.appendChild(div);
+    });
+
+    box.querySelectorAll('[data-delete]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            if (!confirm('Yakin ingin menghapus file ini?')) return;
+            await dbDelete(Number(btn.dataset.delete));
+            renderList('File berhasil dihapus.');
+        });
+    });
+}
+
+// ============================================================
+// Halaman: upload
+// ============================================================
+function renderUpload() {
+    clearUrls();
+    app.innerHTML = `
+        <h2>Upload File Multimedia</h2>
+        <form id="form">
+            <label>Judul</label>
+            <input type="text" name="title" required>
+
+            <label>Deskripsi</label>
+            <textarea name="description"></textarea>
+
+            <label>Pilih File</label>
+            <input type="file" name="file" required>
+
+            <button type="submit">Upload</button>
+            <a class="btn btn-light" href="#/">Batal</a>
+        </form>
+        <div id="result" class="pesan"></div>`;
+
+    document.getElementById('form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const f = e.target;
+        const file = f.file.files[0];
+        if (!file) return;
+        await dbAdd({
+            title: f.title.value,
+            description: f.description.value,
+            file_name: file.name,
+            file_type: extOf(file.name),
+            blob: file,
+            uploaded_at: nowText()
+        });
+        renderList('File berhasil diupload.');
+    });
+}
+
+// ============================================================
+// Halaman: edit
+// ============================================================
+async function renderEdit(id) {
+    clearUrls();
+    const data = await dbGet(Number(id));
+    if (!data) {
+        app.innerHTML = '<h2>Edit File Multimedia</h2><p>Data tidak ditemukan.</p><a class="btn btn-light" href="#/">Kembali</a>';
+        return;
+    }
+
+    app.innerHTML = `
+        <h2>Edit File Multimedia</h2>
+        <form id="form">
+            <label>Judul</label>
+            <input type="text" name="title" value="${esc(data.title)}" required>
+
+            <label>Deskripsi</label>
+            <textarea name="description">${esc(data.description)}</textarea>
+
+            <label>File Lama</label>
+            <a href="${makeUrl(data.blob)}" target="_blank">${esc(data.file_name)}</a>
+
+            <label>Ganti File (Opsional)</label>
+            <input type="file" name="file">
+
+            <button type="submit">Update</button>
+            <a class="btn btn-light" href="#/">Batal</a>
+        </form>
+        <div id="result" class="pesan"></div>`;
+
+    document.getElementById('form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const f = e.target;
+        const newFile = f.file.files[0];
+        const updated = {
+            ...data,
+            title: f.title.value,
+            description: f.description.value
+        };
+        if (newFile) {
+            updated.blob = newFile;
+            updated.file_name = newFile.name;
+            updated.file_type = extOf(newFile.name);
+        }
+        await dbPut(updated);
+        location.hash = '#/';
+        renderList('Data berhasil diupdate.');
+    });
+}
+
+// ============================================================
+// Router sederhana berbasis hash
+// ============================================================
+function route() {
+    const hash = location.hash || '#/';
+    if (hash.startsWith('#/upload')) return renderUpload();
+    if (hash.startsWith('#/edit/')) return renderEdit(hash.split('/')[2]);
+    return renderList();
+}
+window.addEventListener('hashchange', route);
+route();
+</script>
+<script src="../../assets/site.js" data-root="../../"></script>
+</body>
+</html>

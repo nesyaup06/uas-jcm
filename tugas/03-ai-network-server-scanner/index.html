@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Network & Server Scanner</title>
+    <link rel="stylesheet" href="../../assets/frame.css">
+    <link rel="stylesheet" href="../../assets/site.css">
+    <style>
+        .scan-form{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+        .scan-form input{flex:1;min-width:220px;margin:0}
+        .scan-form button{padding:11px 22px}
+        .alert-error{background:#fdf0f0;border:1px solid #f0c4c4;color:#a83838;border-radius:12px;padding:12px 16px;margin-bottom:16px}
+        .loading{color:var(--accent-d);font-weight:600;margin-bottom:14px}
+        .stat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:16px 0}
+        .stat{background:#f7fbff;border:1px solid var(--line);border-radius:14px;padding:16px}
+        .stat-label{font-size:13px;color:var(--muted)}
+        .stat-value{font-size:24px;font-weight:800;color:var(--accent-d);margin-top:4px}
+        .info-box2{background:#f7fbff;border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:12px}
+        .info-box2 p{margin:6px 0;color:var(--ink);font-size:14px}
+        .info-box2 strong{color:var(--ink)}
+        @media (max-width:700px){.stat-grid{grid-template-columns:1fr}}
+    </style>
+</head>
+<body data-root="../../" data-cat="tools" data-no="3" data-title="AI Network & Server Scanner">
+
+<main class="container">
+
+    <div class="header">
+        <span class="eyebrow">Jaringan</span>
+        <h1>AI Network &amp; Server Scanner</h1>
+        <p>
+            Praktikum Jaringan Cerdas Multimedia: perkiraan latensi, kualitas koneksi,
+            dan kemampuan hardware server dari sebuah domain.
+        </p>
+    </div>
+
+    <section class="panel">
+        <form id="scan_form" class="scan-form">
+            <input type="text" id="url" placeholder="Contoh: github.com atau google.com" required>
+            <button type="submit" id="scan_btn">Pindai Target</button>
+        </form>
+
+        <div id="error" class="alert-error" hidden></div>
+        <div id="loading" class="loading" hidden>⏳ Sedang memindai target...</div>
+
+        <div id="result" hidden>
+            <h3 style="margin-top:8px">Hasil analisis untuk: <span id="r_domain"></span></h3>
+            <p style="font-size:13px">IP server: <span id="r_ip"></span> · HTTP status: <span id="r_http"></span></p>
+
+            <div class="stat-grid">
+                <div class="stat">
+                    <div class="stat-label">Latensi jaringan</div>
+                    <div class="stat-value" id="r_latency"></div>
+                </div>
+                <div class="stat">
+                    <div class="stat-label">Kualitas jaringan (AI)</div>
+                    <div class="stat-value" style="font-size:18px" id="r_quality"></div>
+                </div>
+                <div class="stat">
+                    <div class="stat-label">Skor kesehatan</div>
+                    <div class="stat-value" id="r_score"></div>
+                </div>
+            </div>
+
+            <div class="info-box2">
+                <p><strong>Signature web server:</strong> <span id="r_server"></span></p>
+                <p><strong>Prediksi kapasitas hardware:</strong> <span id="r_hardware"></span></p>
+                <p style="font-size:12px;color:var(--muted)">Estimasi berbasis aturan sederhana, bukan pengukuran hardware sebenarnya.</p>
+            </div>
+        </div>
+    </section>
+
+</main>
+
+<script>
+const form = document.getElementById('scan_form');
+const btn = document.getElementById('scan_btn');
+const errorBox = document.getElementById('error');
+const loading = document.getElementById('loading');
+const resultBox = document.getElementById('result');
+
+form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const url = document.getElementById('url').value.trim();
+
+    errorBox.hidden = true;
+    resultBox.hidden = true;
+    loading.hidden = false;
+    btn.disabled = true;
+
+    try {
+        const res = await fetch('/api/scan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Gagal memindai target.');
+        renderResult(data);
+    } catch (err) {
+        errorBox.textContent = err.message;
+        errorBox.hidden = false;
+    } finally {
+        loading.hidden = true;
+        btn.disabled = false;
+    }
+});
+
+function renderResult(d) {
+    document.getElementById('r_domain').textContent = d.domain;
+    document.getElementById('r_ip').textContent = d.ip;
+    document.getElementById('r_http').textContent = d.http_code || 'Tidak ada respon';
+    document.getElementById('r_latency').textContent = d.latency === -1 ? 'Timeout' : d.latency + ' ms';
+    document.getElementById('r_quality').textContent = d.network_quality;
+    document.getElementById('r_score').textContent = d.ai_score + ' / 100';
+    document.getElementById('r_server').textContent = d.server_software;
+    document.getElementById('r_hardware').textContent = d.predicted_hardware;
+    resultBox.hidden = false;
+}
+</script>
+
+<script src="../../assets/site.js" data-root="../../"></script>
+</body>
+</html>

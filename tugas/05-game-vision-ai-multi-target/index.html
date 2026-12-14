@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Game Vision AI Multi-Target</title>
+
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1"></script>
+
+<link rel="stylesheet" href="../../assets/frame.css">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+
+<body data-root="../../" data-cat="games" data-no="5" data-title="Game Vision AI Multi-Target">
+<main class="container">
+
+    <h1>🎮 Game Vision AI Multi-Target</h1>
+    <p class="subtitle">Praktikum Minggu ke-5: Client-Side AI (TensorFlow.js + MobileNet)</p>
+
+    <!-- MISI -->
+    <section class="target-box">
+        <h3>Misi Saat Ini</h3>
+        <p class="target-name">🎯 <span id="target_label">-</span></p>
+        <p class="keyword">Keyword AI: <code id="target_key">-</code></p>
+        <button type="button" class="btn-reset" id="reset_btn">🔀 Ganti Misi Acak</button>
+    </section>
+
+    <!-- FOTO DAN HASIL -->
+    <div class="workspace">
+
+        <section class="panel">
+            <h3>📷 Foto Objek Target</h3>
+
+            <form id="game_form">
+                <label for="image_input">Pilih foto yang ingin diperiksa</label>
+                <input type="file" id="image_input" accept="image/*" required>
+
+                <div class="preview-box">
+                    <p id="preview_placeholder">Foto yang dipilih akan muncul di sini.</p>
+                    <img id="preview" src="#" alt="Preview objek" style="display:none">
+                </div>
+
+                <div class="info-box" id="image_status" aria-live="polite">
+                    Silakan pilih foto objek terlebih dahulu. Hasil AI belum dihitung.
+                </div>
+
+                <p id="loading_status" aria-live="polite" style="display:none">
+                    ⏳ AI sedang menganalisis gambar...
+                </p>
+
+                <button type="submit" id="submit_btn" disabled>Periksa dengan AI 🚀</button>
+            </form>
+        </section>
+
+        <section class="panel">
+            <h3>🤖 Hasil Analisis AI</h3>
+            <div id="result_area" aria-live="polite">
+                <div class="result-empty">
+                    <div class="icon">🔎</div>
+                    <strong>Belum Ada Hasil Analisis</strong>
+                    <p>
+                        Pilih gambar di sebelah kiri, lalu tekan tombol
+                        Periksa dengan AI untuk melihat hasil deteksi dan
+                        tingkat keyakinannya.
+                    </p>
+                </div>
+            </div>
+        </section>
+
+    </div>
+
+    <footer class="footer">
+        Game Vision AI Multi-Target · TensorFlow.js & Vercel
+    </footer>
+
+</main>
+
+<script>
+// ==================================================
+// 1. DAFTAR TARGET
+// ==================================================
+const DAFTAR_TARGET = {
+    'cat': 'Kucing',
+    'dog': 'Anjing',
+    'banana': 'Pisang',
+    'sports car': 'Mobil Balap / Mobil',
+    'coffee mug': 'Cangkir Kopi',
+    'laptop': 'Laptop / Komputer',
+    'acoustic guitar': 'Gitar',
+    'cellular telephone': 'Handphone / HP',
+    'water bottle': 'Botol Minum'
+};
+const KEYS = Object.keys(DAFTAR_TARGET);
+
+let targetKey = '';
+let model = null;
+let selectedFile = null;
+let isAnalyzing = false;
+
+const $ = (id) => document.getElementById(id);
+
+function pickNewTarget(exclude) {
+    let key;
+    do {
+        key = KEYS[Math.floor(Math.random() * KEYS.length)];
+    } while (exclude && key === exclude && KEYS.length > 1);
+    return key;
+}
+
+function renderTarget() {
+    $('target_key').textContent = targetKey;
+    $('target_label').textContent = DAFTAR_TARGET[targetKey].toUpperCase();
+}
+
+function resetResult() {
+    $('result_area').innerHTML = `
+        <div class="result-empty">
+            <div class="icon">🔎</div>
+            <strong>Belum Ada Hasil Analisis</strong>
+            <p>Pilih gambar di sebelah kiri, lalu tekan tombol
+            Periksa dengan AI untuk melihat hasil deteksi dan tingkat keyakinannya.</p>
+        </div>`;
+}
+
+targetKey = pickNewTarget();
+renderTarget();
+
+$('reset_btn').addEventListener('click', () => {
+    targetKey = pickNewTarget(targetKey);
+    renderTarget();
+    resetResult();
+});
+
+// ==================================================
+// 2. MEMUAT MODEL AI (hanya model, belum analisis)
+// ==================================================
+async function loadModel() {
+    const status = $('image_status');
+    try {
+        status.textContent = '⏳ Menyiapkan model AI...';
+        model = await mobilenet.load();
+        status.textContent = 'Model AI siap. Pilih gambar, lalu tekan Periksa dengan AI.';
+    } catch (error) {
+        console.error('Gagal memuat model:', error);
+        status.textContent = 'Model AI gagal dimuat. Periksa koneksi internet lalu muat ulang halaman.';
+    }
+}
+loadModel();
+
+// ==================================================
+// 3. SAAT FOTO DIPILIH: HANYA TAMPILKAN PREVIEW
+// ==================================================
+$('image_input').addEventListener('change', function (event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+        $('image_status').textContent = 'File yang dipilih harus berupa gambar.';
+        this.value = '';
+        selectedFile = null;
+        $('submit_btn').disabled = true;
+        return;
+    }
+
+    selectedFile = file;
+    const preview = $('preview');
+    preview.src = URL.createObjectURL(file);
+    preview.style.display = 'block';
+    $('preview_placeholder').style.display = 'none';
+
+    $('image_status').textContent = 'Foto berhasil dipilih. Tekan Periksa dengan AI untuk memulai analisis.';
+    $('result_area').innerHTML = `
+        <div class="result-empty">
+            <div class="icon">🔎</div>
+            <strong>Siap Dianalisis</strong>
+            <p>Tekan tombol Periksa dengan AI untuk mengetahui objek dan tingkat keyakinan model.</p>
+        </div>`;
+    $('submit_btn').disabled = false;
+});
+
+// ==================================================
+// 4. ANALISIS HANYA SETELAH TOMBOL DITEKAN
+// ==================================================
+$('game_form').addEventListener('submit', async function (event) {
+    event.preventDefault();
+    if (!selectedFile || isAnalyzing) return;
+    if (!model) {
+        alert('Model AI masih dimuat. Silakan tunggu sebentar.');
+        return;
+    }
+
+    isAnalyzing = true;
+    const preview = $('preview');
+    const submitBtn = $('submit_btn');
+    const resultArea = $('result_area');
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'AI sedang memeriksa...';
+    $('loading_status').style.display = 'block';
+    $('image_status').textContent = 'AI sedang menganalisis foto yang dipilih...';
+    resultArea.innerHTML = `
+        <div class="result-empty">
+            <div class="icon">⏳</div>
+            <strong>Sedang Menganalisis</strong>
+            <p>Mohon tunggu sampai proses AI selesai.</p>
+        </div>`;
+
+    try {
+        if (!(preview.complete && preview.naturalWidth > 0)) {
+            await new Promise((resolve, reject) => {
+                preview.onload = resolve;
+                preview.onerror = reject;
+            });
+        }
+
+        const predictions = await model.classify(preview);
+        if (!predictions || predictions.length === 0) {
+            throw new Error('AI tidak menemukan objek yang dikenali.');
+        }
+
+        const top = predictions[0];
+        const label = top.className;
+        const confidence = Math.round(top.probability * 100);
+
+        // Validasi hasil AI terhadap target (logika sama seperti versi PHP)
+        const normalizedLabel = label.toLowerCase();
+        const firstWord = targetKey.split(' ')[0];
+        const matched = normalizedLabel.includes(targetKey) || normalizedLabel.includes(firstWord);
+
+        const title = matched ? '🎉 Misi Berhasil!' : '❌ Misi Belum Berhasil';
+        const message = matched
+            ? `AI mendeteksi ${label} dengan keyakinan ${confidence}%. Target berhasil ditemukan!`
+            : `AI mendeteksi ${label} dengan keyakinan ${confidence}%. Target kamu adalah ${DAFTAR_TARGET[targetKey]}. Coba lagi!`;
+
+        resultArea.innerHTML = `
+            <div class="result-card ${matched ? 'success' : 'danger'}">
+                <h4></h4>
+                <p></p>
+            </div>
+            <div class="confidence-box">
+                <div class="confidence-heading">Tingkat Keyakinan AI</div>
+                <div id="confidence_value"></div>
+                <div class="progress-track"><div id="confidence_bar"></div></div>
+            </div>`;
+        resultArea.querySelector('h4').textContent = title;
+        resultArea.querySelector('p').textContent = message;
+        $('confidence_value').textContent = confidence + '%';
+        $('confidence_bar').style.width = confidence + '%';
+
+        $('image_status').textContent = matched
+            ? 'Target ditemukan! Misi baru sudah dipilih secara acak.'
+            : 'Analisis selesai. Coba foto lain atau ubah misi.';
+
+        // Jika berhasil, acak target baru (sama seperti versi PHP)
+        if (matched) {
+            targetKey = pickNewTarget(targetKey);
+            renderTarget();
+        }
+    } catch (error) {
+        console.error('Analisis gagal:', error);
+        $('image_status').textContent = 'Analisis gagal. Coba pilih gambar lain atau muat ulang halaman.';
+        resultArea.innerHTML = `
+            <div class="result-card warning">
+                <h4>⚠️ Analisis Gagal</h4>
+                <p>Gambar tidak dapat dianalisis. Silakan coba lagi.</p>
+            </div>`;
+    } finally {
+        $('loading_status').style.display = 'none';
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Periksa dengan AI 🚀';
+        isAnalyzing = false;
+    }
+});
+</script>
+<script src="../../assets/site.js" data-root="../../"></script>
+</body>
+</html>

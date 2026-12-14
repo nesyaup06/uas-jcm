@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BROWCE - AI TTS Generator</title>
+    
+<link rel="stylesheet" href="../../assets/frame.css">
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body data-root="../../" data-cat="tools" data-no="4" data-title="BROWCE - AI TTS Generator">
+<main class="container">
+
+    <header class="header">
+        <span class="eyebrow">MULTIMEDIA • TEXT TO SPEECH</span>
+        <h1>🔊 BROWCE · AI TTS Generator</h1>
+        <p>
+            Ubah tulisan menjadi narasi suara berbahasa Indonesia
+            dengan mudah menggunakan teknologi Text-to-Speech.
+        </p>
+    </header>
+
+    <div class="main-layout">
+
+        <!-- KOLOM KIRI: CONTOH SUARA -->
+        <section class="panel">
+            <h2>🎧 Kartu Suara</h2>
+            <p class="panel-description">
+                Tekan tombol putar pada kartu untuk mendengarkan
+                suara dari teks yang dipilih.
+            </p>
+
+            <div class="flashcard-grid" id="flashcards"></div>
+        </section>
+
+        <!-- KOLOM KANAN -->
+        <div class="right-column">
+
+            <!-- GENERATOR SUARA -->
+            <section class="panel">
+                <h2>✍️ Generator Suara</h2>
+                <p class="panel-description">
+                    Masukkan kalimat apa saja yang ingin diubah menjadi suara
+                    (maksimal 200 karakter).
+                </p>
+
+                <form id="custom_form">
+                    <label for="custom_text">Teks yang ingin diubah menjadi suara</label>
+                    <textarea id="custom_text" maxlength="200"
+                        placeholder="Contoh: Selamat datang di aplikasi Brown Voice..." required></textarea>
+                    <button type="submit" class="generate-btn" id="generate_btn">🎤 Generasi Suara</button>
+                </form>
+            </section>
+
+            <!-- HASIL SUARA -->
+            <section class="result-panel" id="result_panel" hidden>
+                <h2>🔊 Hasil Suara</h2>
+                <div class="result-card" id="result_card">
+                    <p class="result-title" id="result_title"></p>
+                    <p class="result-text" id="result_text"></p>
+                    <audio id="result_audio" controls></audio>
+                </div>
+            </section>
+
+        </div>
+    </div>
+
+    <footer class="footer">
+        BROWCE · AI Text-to-Speech · Dibuat dengan HTML, JavaScript & Vercel
+    </footer>
+
+</main>
+
+<script>
+const FLASHCARDS = [
+    "Selamat datang di WEBSITE BROWCE.",
+    "Website ini dibuat untuk mempermudah proses text-to-speech.",
+    "Silahkan mencoba website ini dengan maksimal.",
+    "Semoga bermanfaat! Terima kasih telah menggunakan WEBSITE BROWCE."
+];
+
+const panel = document.getElementById('result_panel');
+const card = document.getElementById('result_card');
+const titleEl = document.getElementById('result_title');
+const textEl = document.getElementById('result_text');
+const audioEl = document.getElementById('result_audio');
+const generateBtn = document.getElementById('generate_btn');
+
+// Tampilkan kartu preset
+const grid = document.getElementById('flashcards');
+FLASHCARDS.forEach((text, i) => {
+    const article = document.createElement('article');
+    article.className = 'flashcard';
+    article.innerHTML = `
+        <span class="card-number">Kartu Suara ${i + 1}</span>
+        <p class="card-text"></p>
+        <button type="button" class="play-btn">▶ Putar Suara</button>`;
+    article.querySelector('.card-text').textContent = text;
+    article.querySelector('.play-btn').addEventListener('click', () => speak(text));
+    grid.appendChild(article);
+});
+
+function showResult(status, message, text, audioUrl) {
+    panel.hidden = false;
+    card.className = 'result-card ' + status;
+    titleEl.textContent = message;
+    textEl.textContent = text || '';
+    textEl.hidden = !text;
+    if (audioUrl) {
+        audioEl.src = audioUrl;
+        audioEl.hidden = false;
+        audioEl.play().catch(() => {});
+    } else {
+        audioEl.removeAttribute('src');
+        audioEl.hidden = true;
+    }
+}
+
+async function speak(text) {
+    showResult('warning', 'Sedang membuat suara...', text, null);
+    try {
+        const res = await fetch('/api/tts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text })
+        });
+        if (!res.ok) {
+            const data = await res.json().catch(() => ({}));
+            throw new Error(data.error || 'Gagal mengambil suara dari server TTS.');
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        showResult('success', 'Suara berhasil dibuat!', text, url);
+    } catch (err) {
+        showResult('danger', err.message || 'Gagal membuat suara. Silakan coba kembali.', text, null);
+    }
+}
+
+document.getElementById('custom_form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const text = document.getElementById('custom_text').value.trim();
+    if (!text) {
+        showResult('warning', 'Silakan masukkan teks terlebih dahulu.', '', null);
+        return;
+    }
+    generateBtn.disabled = true;
+    await speak(text);
+    generateBtn.disabled = false;
+});
+</script>
+<script src="../../assets/site.js" data-root="../../"></script>
+</body>
+</html>
